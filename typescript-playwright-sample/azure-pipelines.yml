@@ -156,15 +156,6 @@ extends:
           # workingDirectory should match where your package.json file is located. It defaults to the root of the repository.
             workingDirectory: $(Build.SourcesDirectory)/typescript-playwright-sample
 
-          # This task downloads Playwright's browsers before running tests, retrying if a download fails.
-          # Browser downloads can be intermittently reset on some network-isolated build agents; once the
-          # browsers are installed, the "playwright install" in the "yarn test" script below finds them and
-          # skips downloading again. You probably don't need this retry in a real project.
-          - script: yarn playwright install
-            displayName: install playwright browsers
-            workingDirectory: $(Build.SourcesDirectory)/typescript-playwright-sample
-            retryCountOnTaskFailure: 3
-
           # This task runs the tests specified by playwright.config.js, including our example accessibility tests.
           #
           # If your project already uses npm instead of yarn, or if your project already runs "playwright test" directly here,
