@@ -118,9 +118,9 @@ extends:
           # It is a good idea to test against a specific, known version of Node; this makes it easier for other users
           # to reproduce your build results.
           - task: NodeTool@0
-            displayName: install node 24.24.0
+            displayName: install node 26.15.1
             inputs:
-              versionSpec: "24.24.0"
+              versionSpec: "26.15.1"
           # Same-org pipelines: the build identity works, no service connection needed.
           - ${{ if eq(parameters.feedServiceConnection, '') }}:
             - task: npmAuthenticate@0
