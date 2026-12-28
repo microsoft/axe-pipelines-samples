@@ -33,6 +33,12 @@ export function createWebdriverFromEnvironmentVariableSettings(): webdriver.Then
     // most common usage is a good idea to prevent axe from having to do extra work to scroll items into
     // view and avoid issues with elements not fitting into the viewport.
     const windowSize = {width: 1920, height: 1080};
+    // Optionally pin the Firefox executable (for example, when the default "firefox" on PATH is a Snap
+    // package that a regular geckodriver can't launch).
+    const firefoxOptions = new firefox.Options().addArguments('-headless').windowSize(windowSize);
+    if (process.env.FIREFOX_BINARY) {
+        firefoxOptions.setBinary(process.env.FIREFOX_BINARY);
+    }
  
     return new webdriver.Builder()
         // forBrowser sets the *default* browser the tests will use. You can override the defaults
@@ -45,7 +51,7 @@ export function createWebdriverFromEnvironmentVariableSettings(): webdriver.Then
         // be faster, more reliable, and easier to run in non-graphical environments (eg, Docker).
         .setChromeOptions(new chrome.Options().addArguments('-headless').windowSize(windowSize) as chrome.Options)
         .setFirefoxService(new firefox.ServiceBuilder(geckoDriverPath))
-        .setFirefoxOptions(new firefox.Options().addArguments('-headless').windowSize(windowSize))
+        .setFirefoxOptions(firefoxOptions)
         .build();
 }
 

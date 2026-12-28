@@ -155,26 +155,36 @@ extends:
             # workingDirectory should match where your package.json file is located. It defaults to the root of the repository.
             workingDirectory: $(Build.SourcesDirectory)/typescript-selenium-webdriver-sample
 
-            # On Ubuntu, Firefox may be installed as a Snap package. A Snap Firefox can only be driven by the geckodriver
-            # bundled with it (/snap/bin/geckodriver); any other geckodriver fails with "binary is not a Firefox executable".
-            # This step logs how Firefox is installed and, for a Snap Firefox, points the tests at the bundled geckodriver.
+            # On this Ubuntu image, the "firefox" on PATH is a Snap package. The build agent runs as a system service, and Snap
+            # refuses to start Snap programs (including the Snap's own geckodriver) from there, while a regular geckodriver
+            # fails with "binary is not a Firefox executable" when given the Snap launcher. This step picks a Firefox
+            # executable that can be started directly (a non-Snap install if present, otherwise the real Firefox binary inside
+            # the Snap) plus the image's geckodriver, and logs what it found.
           - ${{ if eq(item.os, 'linux') }}:
             - bash: |
-                echo "firefox on PATH: $(command -v firefox || echo 'not found')"
-                if command -v firefox > /dev/null; then
-                  echo "resolves to: $(readlink -f "$(command -v firefox)")"
-                  file "$(readlink -f "$(command -v firefox)")"
-                fi
-                env | grep -i '^geckowebdriver=' || echo "GeckoWebDriver: <not set>"
+                echo "'firefox' commands on PATH:"; which -a firefox || echo "  none"
                 snap list firefox 2> /dev/null || echo "Firefox snap: not installed"
-                geckoDriverDir=''
-                if [ -x /snap/bin/geckodriver ]; then
-                  geckoDriverDir=/snap/bin
-                  /snap/bin/geckodriver --version | head -n 1
+
+                firefoxBinary=''
+                for candidate in $(which -a firefox 2> /dev/null) /usr/lib/firefox/firefox /usr/lib/firefox-esr/firefox-esr /opt/firefox/firefox; do
+                  resolved=$(readlink -f "$candidate" 2> /dev/null) || continue
+                  case "$resolved" in /snap/*|/usr/lib/snapd/*) continue ;; esac
+                  if [ -x "$resolved" ] && file -b "$resolved" | grep -q ELF; then firefoxBinary=$resolved; break; fi
+                done
+                if [ -z "$firefoxBinary" ] && [ -x /snap/firefox/current/usr/lib/firefox/firefox ]; then
+                  firefoxBinary=/snap/firefox/current/usr/lib/firefox/firefox
                 fi
-                echo "Using geckodriver from: ${geckoDriverDir:-<npm geckodriver package>}"
-                echo "##vso[task.setvariable variable=SnapGeckoDriverDir]$geckoDriverDir"
-              displayName: find geckodriver for Firefox
+                echo "Firefox binary: ${firefoxBinary:-<default>}"
+                [ -n "$firefoxBinary" ] && { timeout 60 "$firefoxBinary" --headless --version 2>&1 || true; }
+
+                geckoDriverDir=''
+                if [ -n "${GECKOWEBDRIVER:-}" ] && [ -x "$GECKOWEBDRIVER/geckodriver" ]; then geckoDriverDir=$GECKOWEBDRIVER; fi
+                echo "geckodriver: ${geckoDriverDir:-<npm geckodriver package>}"
+                [ -n "$geckoDriverDir" ] && { "$geckoDriverDir/geckodriver" --version 2>&1 | head -n 1 || true; }
+
+                echo "##vso[task.setvariable variable=LinuxFirefoxBinary]$firefoxBinary"
+                echo "##vso[task.setvariable variable=LinuxGeckoDriverDir]$geckoDriverDir"
+              displayName: find Firefox and geckodriver
 
             # This task runs the tests specified by jest.config.js, including our example accessibility tests.
             #
@@ -187,7 +197,8 @@ extends:
             workingDirectory: $(Build.SourcesDirectory)/typescript-selenium-webdriver-sample
             ${{ if eq(item.os, 'linux') }}:
               env:
-                GeckoWebDriver: $(SnapGeckoDriverDir)
+                GeckoWebDriver: $(LinuxGeckoDriverDir)
+                FIREFOX_BINARY: $(LinuxFirefoxBinary)
 
             # This task is how the "Tests" tab in our Azure Pipelines build results page gets its data
           - task: PublishTestResults@2
