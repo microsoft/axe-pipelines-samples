@@ -20,10 +20,12 @@ export function createWebdriverFromEnvironmentVariableSettings(): webdriver.Then
     // version of the corresponding webdrivers. These packages need to be kept up to date over time
     // with the current stable versions of Chrome/Firefox. This strategy means individual developers
     // on your team won't have to manually keep separate global webdriver installations up to date.
-    const azurePipelinesAgentChromeDriverPath = webdriverPathFromEnvVar('ChromeWebDriver', 'chromedriver.exe');
+    const executableSuffix = process.platform === 'win32' ? '.exe' : '';
+
+    const azurePipelinesAgentChromeDriverPath = webdriverPathFromEnvVar('ChromeWebDriver', `chromedriver${executableSuffix}`);
     const chromeDriverPath = azurePipelinesAgentChromeDriverPath || require('chromedriver').path;
 
-    const azurePipelinesAgentGeckoDriverPath = webdriverPathFromEnvVar('GeckoWebDriver', 'geckodriver.exe');
+    const azurePipelinesAgentGeckoDriverPath = webdriverPathFromEnvVar('GeckoWebDriver', `geckodriver${executableSuffix}`);
     const geckoDriverPath = azurePipelinesAgentGeckoDriverPath || require('geckodriver').path;
 
     // Headless browsers generally use small window sizes by default. Some of the axe checks require
