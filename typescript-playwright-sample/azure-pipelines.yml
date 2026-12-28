@@ -43,18 +43,26 @@ parameters:
 - name: strategy
   type: object
   default:
+  # installBrowsers: browsers to download with "playwright install" (empty to skip the download).
+  # chromiumChannel: optional installed browser to use for Chromium tests (e.g. "chrome" or "msedge").
   - name: win_chromium
     imageName: windows-2022-secure
     browser: chromium
     os: windows
+    installBrowsers: ''
+    chromiumChannel: chrome
   - name: linux_firefox
     imageName: ubuntu-22.04-secure
     browser: firefox
-    os: linux  
+    os: linux
+    installBrowsers: firefox
+    chromiumChannel: ''
   - name: mac_webkit
     imageName: macos-15
     browser: webkit
     os: macOS
+    installBrowsers: webkit
+    chromiumChannel: ''
 - name: feedServiceConnection
   type: string
   default: 'a11y-insights-public-npm-feed'
@@ -156,17 +164,27 @@ extends:
           # workingDirectory should match where your package.json file is located. It defaults to the root of the repository.
             workingDirectory: $(Build.SourcesDirectory)/typescript-playwright-sample
 
-          # This task runs the tests specified by playwright.config.js, including our example accessibility tests.
+          # This task downloads only the browser (and its OS dependencies) that this job tests with.
           #
-          # If your project already uses npm instead of yarn, or if your project already runs "playwright test" directly here,
-          # those are both fine.
+          # The Windows Chromium job skips it and uses the Google Chrome already installed on the agent instead,
+          # because downloading Playwright's Chromium builds is unreliable on our network-isolated Windows agents.
+          - ${{ if ne(item.installBrowsers, '') }}:
+            - script: yarn playwright install --with-deps ${{ item.installBrowsers }}
+              displayName: install playwright browsers
+              workingDirectory: $(Build.SourcesDirectory)/typescript-playwright-sample
+
+          # This task runs the tests specified by playwright.config.ts, including our example accessibility tests.
+          #
+          # If your project already uses npm instead of yarn, that's also fine.
           #
           # We use the EXTRA_PLAYWRIGHT_TEST_ARGUMENTS variable in the sample's CI/PR builds to separate our passing and failing
           # example builds using Playwright Test's --project argument. You probably don't need EXTRA_PLAYWRIGHT_TEST_ARGUMENTS in
           # a real project.
-          - script: yarn test --browser=${{ item.browser }} $(EXTRA_PLAYWRIGHT_TEST_ARGUMENTS) # or "npm run test -- --browser=$(browser)"
+          - script: yarn playwright test --browser=${{ item.browser }} $(EXTRA_PLAYWRIGHT_TEST_ARGUMENTS) # or "npx playwright test --browser=$(browser)"
             displayName: yarn test
             workingDirectory: $(Build.SourcesDirectory)/typescript-playwright-sample
+            env:
+              PLAYWRIGHT_CHROMIUM_CHANNEL: ${{ item.chromiumChannel }}
 
           # This task is how the "Tests" tab in our Azure Pipelines build results page gets its data
           - task: PublishTestResults@2
