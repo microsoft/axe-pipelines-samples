@@ -157,8 +157,8 @@ extends:
 
             # On this Ubuntu image, Firefox is only installed as a Snap package, which can't be used here: the build agent runs
             # as a system service, Snap refuses to start Snap programs from there, and the Firefox binary inside the Snap needs
-            # a newer glibc than Ubuntu 22.04 has. This step downloads Mozilla's official (non-Snap) Linux build of Firefox
-            # instead and uses it with the image's geckodriver.
+            # a newer glibc than Ubuntu 22.04 has. The Linux job therefore installs a non-Snap Firefox (Playwright's Linux build)
+            # and uses it with the image's geckodriver.
           - ${{ if eq(item.os, 'linux') }}:
             - bash: |
                 echo "=== Firefox on PATH ==="
@@ -187,20 +187,18 @@ extends:
 
             - bash: |
                 set -euo pipefail
-                installDir="$(Agent.TempDirectory)/firefox-nonsnap"
-                mkdir -p "$installDir"
-                curl --fail --location --retry 5 --retry-all-errors --silent --show-error \
-                  --output "$installDir/firefox.tar" \
-                  'https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=en-US'
-                tar -xf "$installDir/firefox.tar" -C "$installDir"
-                firefoxBinary="$installDir/firefox/firefox"
-                "$firefoxBinary" --version
+                # download.mozilla.org is blocked by the pipeline's network isolation, but Playwright's browser CDN is
+                # allowed, so we use Playwright's Linux build of Firefox. playwright-core comes from the sample's npm feed
+                # (.npmrc in this folder).
+                export PLAYWRIGHT_BROWSERS_PATH="$(Agent.TempDirectory)/playwright-browsers"
+                npx --yes playwright-core@1.61.1 install --with-deps firefox
 
-                missingLibraries=$(ldd "$installDir/firefox/libxul.so" | grep 'not found' || true)
-                if [ -n "$missingLibraries" ]; then
-                  echo "Missing libraries for Firefox:"; echo "$missingLibraries"
-                  exit 1
+                firefoxBinary=$(find "$PLAYWRIGHT_BROWSERS_PATH" -path '*/firefox/firefox' -type f | head -n 1)
+                if [ -z "$firefoxBinary" ]; then
+                  echo "Firefox binary not found under $PLAYWRIGHT_BROWSERS_PATH"; exit 1
                 fi
+                echo "Firefox binary: $firefoxBinary"
+                "$firefoxBinary" --version
 
                 geckoDriverDir=''
                 if [ -n "${GECKOWEBDRIVER:-}" ] && [ -x "$GECKOWEBDRIVER/geckodriver" ]; then
@@ -211,7 +209,8 @@ extends:
 
                 echo "##vso[task.setvariable variable=LinuxFirefoxBinary]$firefoxBinary"
                 echo "##vso[task.setvariable variable=LinuxGeckoDriverDir]$geckoDriverDir"
-              displayName: install Firefox (non-Snap)
+              displayName: install Firefox (Playwright build)
+              workingDirectory: $(Build.SourcesDirectory)/typescript-selenium-webdriver-sample
 
             # This task runs the tests specified by jest.config.js, including our example accessibility tests.
             #
