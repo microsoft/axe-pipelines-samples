@@ -118,9 +118,9 @@ extends:
           # It is a good idea to test against a specific, known version of Node; this makes it easier for other users
           # to reproduce your build results.
           - task: NodeTool@0
-            displayName: install node 20.17.0
+            displayName: install node 26.15.1
             inputs:
-              versionSpec: "20.17.0"
+              versionSpec: "26.15.1"
           # Same-org pipelines: the build identity works, no service connection needed.
           - ${{ if eq(parameters.feedServiceConnection, '') }}:
             - task: npmAuthenticate@0
@@ -155,6 +155,38 @@ extends:
             # workingDirectory should match where your package.json file is located. It defaults to the root of the repository.
             workingDirectory: $(Build.SourcesDirectory)/typescript-selenium-webdriver-sample
 
+            # On this Ubuntu image, Firefox is only installed as a Snap package, which can't be used here: the build agent runs
+            # as a system service, Snap refuses to start Snap programs from there, and the Firefox binary inside the Snap needs
+            # a newer glibc than Ubuntu 22.04 has. The Linux job therefore installs a non-Snap Firefox (Playwright's Linux build)
+            # and uses it with the image's geckodriver.
+          - ${{ if eq(item.os, 'linux') }}:
+            - bash: |
+                set -euo pipefail
+                # download.mozilla.org is blocked by the pipeline's network isolation, but Playwright's browser CDN is
+                # allowed, so we use Playwright's Linux build of Firefox. playwright-core comes from the sample's npm feed
+                # (.npmrc in this folder).
+                export PLAYWRIGHT_BROWSERS_PATH="$(Agent.TempDirectory)/playwright-browsers"
+                npx --yes playwright-core@1.61.1 install --with-deps firefox
+
+                firefoxBinary=$(find "$PLAYWRIGHT_BROWSERS_PATH" -path '*/firefox/firefox' -type f | head -n 1)
+                if [ -z "$firefoxBinary" ]; then
+                  echo "Firefox binary not found under $PLAYWRIGHT_BROWSERS_PATH"; exit 1
+                fi
+                echo "Firefox binary: $firefoxBinary"
+                "$firefoxBinary" --version
+
+                geckoDriverDir=''
+                if [ -n "${GECKOWEBDRIVER:-}" ] && [ -x "$GECKOWEBDRIVER/geckodriver" ]; then
+                  geckoDriverDir=$GECKOWEBDRIVER
+                  "$geckoDriverDir/geckodriver" --version | head -n 1
+                fi
+                echo "geckodriver: ${geckoDriverDir:-<npm geckodriver package>}"
+
+                echo "##vso[task.setvariable variable=LinuxFirefoxBinary]$firefoxBinary"
+                echo "##vso[task.setvariable variable=LinuxGeckoDriverDir]$geckoDriverDir"
+              displayName: install Firefox (Playwright build)
+              workingDirectory: $(Build.SourcesDirectory)/typescript-selenium-webdriver-sample
+
             # This task runs the tests specified by jest.config.js, including our example accessibility tests.
             #
             # If your project already uses npm instead of yarn, or if your project already runs "jest" directly here,
@@ -164,6 +196,10 @@ extends:
           - script: yarn test --ci 2>&1 # or "npm run test -- --ci 2>&1"
             displayName: yarn test
             workingDirectory: $(Build.SourcesDirectory)/typescript-selenium-webdriver-sample
+            ${{ if eq(item.os, 'linux') }}:
+              env:
+                GeckoWebDriver: $(LinuxGeckoDriverDir)
+                FIREFOX_BINARY: $(LinuxFirefoxBinary)
 
             # This task is how the "Tests" tab in our Azure Pipelines build results page gets its data
           - task: PublishTestResults@2
