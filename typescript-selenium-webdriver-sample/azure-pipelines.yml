@@ -155,36 +155,63 @@ extends:
             # workingDirectory should match where your package.json file is located. It defaults to the root of the repository.
             workingDirectory: $(Build.SourcesDirectory)/typescript-selenium-webdriver-sample
 
-            # On this Ubuntu image, the "firefox" on PATH is a Snap package. The build agent runs as a system service, and Snap
-            # refuses to start Snap programs (including the Snap's own geckodriver) from there, while a regular geckodriver
-            # fails with "binary is not a Firefox executable" when given the Snap launcher. This step picks a Firefox
-            # executable that can be started directly (a non-Snap install if present, otherwise the real Firefox binary inside
-            # the Snap) plus the image's geckodriver, and logs what it found.
+            # On this Ubuntu image, Firefox is only installed as a Snap package, which can't be used here: the build agent runs
+            # as a system service, Snap refuses to start Snap programs from there, and the Firefox binary inside the Snap needs
+            # a newer glibc than Ubuntu 22.04 has. This step downloads Mozilla's official (non-Snap) Linux build of Firefox
+            # instead and uses it with the image's geckodriver.
           - ${{ if eq(item.os, 'linux') }}:
             - bash: |
-                echo "'firefox' commands on PATH:"; which -a firefox || echo "  none"
-                snap list firefox 2> /dev/null || echo "Firefox snap: not installed"
+                echo "=== Firefox on PATH ==="
+                type -a firefox || true
+                command -v firefox || true
 
-                firefoxBinary=''
-                for candidate in $(which -a firefox 2> /dev/null) /usr/lib/firefox/firefox /usr/lib/firefox-esr/firefox-esr /opt/firefox/firefox; do
-                  resolved=$(readlink -f "$candidate" 2> /dev/null) || continue
-                  case "$resolved" in /snap/*|/usr/lib/snapd/*) continue ;; esac
-                  if [ -x "$resolved" ] && file -b "$resolved" | grep -q ELF; then firefoxBinary=$resolved; break; fi
+                echo "=== Resolve Firefox paths ==="
+                for path in /usr/bin/firefox /snap/bin/firefox /usr/lib/firefox/firefox; do
+                  if [ -e "$path" ]; then
+                    ls -l "$path"
+                    readlink -f "$path"
+                    file "$path"
+                  fi
                 done
-                if [ -z "$firefoxBinary" ] && [ -x /snap/firefox/current/usr/lib/firefox/firefox ]; then
-                  firefoxBinary=/snap/firefox/current/usr/lib/firefox/firefox
+
+                echo "=== Firefox version ==="
+                timeout 60 firefox --version || true
+
+                echo "=== Snap packages ==="
+                snap list firefox || true
+
+                echo "=== Geckodriver ==="
+                command -v geckodriver || true
+                timeout 60 geckodriver --version || true
+              displayName: 'Inspect Firefox executable paths'
+
+            - bash: |
+                set -euo pipefail
+                installDir="$(Agent.TempDirectory)/firefox-nonsnap"
+                mkdir -p "$installDir"
+                curl --fail --location --retry 5 --retry-all-errors --silent --show-error \
+                  --output "$installDir/firefox.tar" \
+                  'https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=en-US'
+                tar -xf "$installDir/firefox.tar" -C "$installDir"
+                firefoxBinary="$installDir/firefox/firefox"
+                "$firefoxBinary" --version
+
+                missingLibraries=$(ldd "$installDir/firefox/libxul.so" | grep 'not found' || true)
+                if [ -n "$missingLibraries" ]; then
+                  echo "Missing libraries for Firefox:"; echo "$missingLibraries"
+                  exit 1
                 fi
-                echo "Firefox binary: ${firefoxBinary:-<default>}"
-                [ -n "$firefoxBinary" ] && { timeout 60 "$firefoxBinary" --headless --version 2>&1 || true; }
 
                 geckoDriverDir=''
-                if [ -n "${GECKOWEBDRIVER:-}" ] && [ -x "$GECKOWEBDRIVER/geckodriver" ]; then geckoDriverDir=$GECKOWEBDRIVER; fi
+                if [ -n "${GECKOWEBDRIVER:-}" ] && [ -x "$GECKOWEBDRIVER/geckodriver" ]; then
+                  geckoDriverDir=$GECKOWEBDRIVER
+                  "$geckoDriverDir/geckodriver" --version | head -n 1
+                fi
                 echo "geckodriver: ${geckoDriverDir:-<npm geckodriver package>}"
-                [ -n "$geckoDriverDir" ] && { "$geckoDriverDir/geckodriver" --version 2>&1 | head -n 1 || true; }
 
                 echo "##vso[task.setvariable variable=LinuxFirefoxBinary]$firefoxBinary"
                 echo "##vso[task.setvariable variable=LinuxGeckoDriverDir]$geckoDriverDir"
-              displayName: find Firefox and geckodriver
+              displayName: install Firefox (non-Snap)
 
             # This task runs the tests specified by jest.config.js, including our example accessibility tests.
             #
