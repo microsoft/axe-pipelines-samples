@@ -161,31 +161,6 @@ extends:
             # and uses it with the image's geckodriver.
           - ${{ if eq(item.os, 'linux') }}:
             - bash: |
-                echo "=== Firefox on PATH ==="
-                type -a firefox || true
-                command -v firefox || true
-
-                echo "=== Resolve Firefox paths ==="
-                for path in /usr/bin/firefox /snap/bin/firefox /usr/lib/firefox/firefox; do
-                  if [ -e "$path" ]; then
-                    ls -l "$path"
-                    readlink -f "$path"
-                    file "$path"
-                  fi
-                done
-
-                echo "=== Firefox version ==="
-                timeout 60 firefox --version || true
-
-                echo "=== Snap packages ==="
-                snap list firefox || true
-
-                echo "=== Geckodriver ==="
-                command -v geckodriver || true
-                timeout 60 geckodriver --version || true
-              displayName: 'Inspect Firefox executable paths'
-
-            - bash: |
                 set -euo pipefail
                 # download.mozilla.org is blocked by the pipeline's network isolation, but Playwright's browser CDN is
                 # allowed, so we use Playwright's Linux build of Firefox. playwright-core comes from the sample's npm feed
